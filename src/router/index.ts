@@ -17,6 +17,16 @@ const router = createRouter({
       // which is lazy-loaded when the route is visited.
       component: () => import('../views/AboutView.vue'),
     },
+    {
+      path: '/playlists',
+      name: 'playlists',
+      component: () => import('../views/PlaylistView.vue'),
+    },
+    {
+      path: '/playlists/:id',
+      name: 'playlist-detail',
+      component: () => import('../views/PlaylistDetailView.vue'),
+    },
   ],
 })
 

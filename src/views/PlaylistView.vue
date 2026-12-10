@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { usePlaylistStore } from '../stores/playlistStore'
+
+const playlistStore = usePlaylistStore()
+
+const name = ref('')
+const description = ref('')
+const formError = ref('')
+
+const searchQuery = ref('')
+const privacyFilter = ref('all')
+const sortBy = ref('newest')
+
+const filteredPlaylists = computed(() => {
+  let playlists = [...playlistStore.playlists]
+
+  const query = searchQuery.value.trim().toLowerCase()
+
+  if (query) {
+    playlists = playlists.filter(
+      (playlist) =>
+        playlist.name.toLowerCase().includes(query) ||
+        playlist.description.toLowerCase().includes(query),
+    )
+  }
+
+  if (privacyFilter.value === 'public') {
+    playlists = playlists.filter((playlist) => playlist.is_public)
+  }
+
+  if (privacyFilter.value === 'private') {
+    playlists = playlists.filter((playlist) => !playlist.is_public)
+  }
+
+  switch (sortBy.value) {
+    case 'name-asc':
+      playlists.sort((a, b) => a.name.localeCompare(b.name))
+      break
+
+    case 'name-desc':
+      playlists.sort((a, b) => b.name.localeCompare(a.name))
+      break
+
+    case 'oldest':
+      playlists.sort(
+        (a, b) => new Date(a.date_created).getTime() - new Date(b.date_created).getTime(),
+      )
+      break
+
+    default:
+      playlists.sort(
+        (a, b) => new Date(b.date_created).getTime() - new Date(a.date_created).getTime(),
+      )
+  }
+
+  return playlists
+})
+
+function createPlaylist() {
+  formError.value = ''
+
+  if (!name.value.trim()) {
+    formError.value = 'Playlist name cannot be empty.'
+    return
+  }
+
+  if (name.value.trim().length > 100) {
+    formError.value = 'Playlist name cannot exceed 100 characters.'
+    return
+  }
+
+  if (description.value.trim().length > 500) {
+    formError.value = 'Description cannot exceed 500 characters.'
+    return
+  }
+
+  playlistStore.createPlaylist(name.value.trim(), description.value.trim())
+
+  name.value = ''
+  description.value = ''
+}
+
+function getTotalDuration(playlistId: string) {
+  const songs = playlistStore.getPlaylistSongs(playlistId)
+
+  const duration = songs.reduce((total, song) => total + song.duration, 0)
+
+  const minutes = Math.floor(duration / 60)
+  const seconds = duration % 60
+
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`
+}
+
+function formatDate(date: string) {
+  return new Date(date).toLocaleDateString()
+}
+
+function resetFilters() {
+  searchQuery.value = ''
+  privacyFilter.value = 'all'
+  sortBy.value = 'newest'
+}
+</script>
+
+<template>
+  <main>
+    <h1>My Playlists</h1>
+
+    <h2>Create a Playlist</h2>
+
+    <form @submit.prevent="createPlaylist">
+      <label>
+        Playlist Name
+        <input v-model="name" placeholder="Playlist name" maxlength="100" />
+      </label>
+
+      <label>
+        Description
+        <textarea
+          v-model="description"
+          placeholder="Playlist description"
+          maxlength="500"
+        ></textarea>
+      </label>
+
+      <p v-if="formError" role="alert">
+        {{ formError }}
+      </p>
+
+      <button type="submit">Create Playlist</button>
+    </form>
+
+    <h2>Your Playlists ({{ playlistStore.playlists.length }})</h2>
+
+    <div v-if="playlistStore.playlists.length > 0">
+      <label>
+        Search
+        <input v-model="searchQuery" placeholder="Search playlists" />
+      </label>
+
+      <label>
+        Privacy
+        <select v-model="privacyFilter">
+          <option value="all">All Playlists</option>
+          <option value="public">Public</option>
+          <option value="private">Private</option>
+        </select>
+      </label>
+
+      <label>
+        Sort By
+        <select v-model="sortBy">
+          <option value="newest">Newest First</option>
+          <option value="oldest">Oldest First</option>
+          <option value="name-asc">Name (A-Z)</option>
+          <option value="name-desc">Name (Z-A)</option>
+        </select>
+      </label>
+
+      <button @click="resetFilters">Reset Filters</button>
+
+      <p>
+        Showing {{ filteredPlaylists.length }} of {{ playlistStore.playlists.length }} playlists
+      </p>
+    </div>
+
+    <p v-if="playlistStore.playlists.length === 0">No playlists created yet.</p>
+
+    <p v-else-if="filteredPlaylists.length === 0" role="status">
+      No playlists match your search or filters.
+    </p>
+
+    <div v-for="playlist in filteredPlaylists" :key="playlist.playlist_id">
+      <h3>
+        <RouterLink
+          :to="{
+            name: 'playlist-detail',
+            params: { id: playlist.playlist_id },
+          }"
+        >
+          {{ playlist.name }}
+        </RouterLink>
+      </h3>
+
+      <p>
+        {{ playlist.description || 'No description provided.' }}
+      </p>
+
+      <p>
+        {{ playlist.is_public ? 'Public' : 'Private' }}
+      </p>
+
+      <p>
+        Songs:
+        {{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }}
+      </p>
+
+      <p>
+        Total Duration:
+        {{ getTotalDuration(playlist.playlist_id) }}
+      </p>
+
+      <p>Created: {{ formatDate(playlist.date_created) }}</p>
+
+      <RouterLink
+        :to="{
+          name: 'playlist-detail',
+          params: { id: playlist.playlist_id },
+        }"
+      >
+        View Playlist
+      </RouterLink>
+
+      <hr />
+    </div>
+  </main>
+</template>
