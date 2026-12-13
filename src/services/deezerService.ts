@@ -66,7 +66,7 @@ async function searchItunesFallback(query: string): Promise<Song[]> {
   const json = await res.json()
 
   return (json.results ?? []).map((item: Record<string, any>): Song => ({
-    song_id: Number(item.trackId),
+    song_id: -Math.abs(Number(item.trackId)), // Negative ID prevents collisions with Deezer IDs
     title: String(item.trackName ?? 'Unknown Title'),
     artist: String(item.artistName ?? 'Unknown Artist'),
     duration: Math.round(Number(item.trackTimeMillis ?? 0) / 1000),
@@ -130,6 +130,25 @@ export async function getAlbumTracks(albumId: number, albumCover = ''): Promise<
 }
 
 export async function getFreshTrack(songId: number): Promise<Song> {
+  if (songId < 0) {
+    const rawId = Math.abs(songId)
+    const res = await fetch(`https://itunes.apple.com/lookup?id=${rawId}`)
+    if (!res.ok) throw new Error('iTunes lookup failed')
+    const json = await res.json()
+    const item = json.results?.[0]
+    if (!item) throw new Error('iTunes track not found')
+
+    return {
+      song_id: -rawId,
+      title: String(item.trackName ?? 'Unknown Title'),
+      artist: String(item.artistName ?? 'Unknown Artist'),
+      duration: Math.round(Number(item.trackTimeMillis ?? 0) / 1000),
+      preview_url: String(item.previewUrl ?? ''),
+      cover_url: String(item.artworkUrl100 ?? ''),
+    }
+  }
+
   const raw = await fetchJsonp<Record<string, any>>(`https://api.deezer.com/track/${songId}`)
   return normalizeDeezerTrack(raw)
 }
+
