@@ -1,12 +1,15 @@
+
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlaylistStore } from '../stores/playlistStore'
+import { usePlayerStore } from '../stores/playerStore'
 import type { Song } from '../types/song'
 
 const route = useRoute()
 const router = useRouter()
 const playlistStore = usePlaylistStore()
+const playerStore = usePlayerStore()
 
 const playlistId = computed(() => String(route.params.id))
 
@@ -16,9 +19,10 @@ const playlist = computed(() =>
 
 const songs = computed(() => playlistStore.getPlaylistSongs(playlistId.value))
 
-const totalDuration = computed(() => songs.value.reduce((total, song) => total + song.duration, 0))
+const totalDuration = computed(() =>
+  songs.value.reduce((total, song) => total + song.duration, 0),
+)
 
-const selectedSong = ref(0)
 const songMessage = ref('')
 const editError = ref('')
 
@@ -26,57 +30,6 @@ const editing = ref(false)
 const editName = ref('')
 const editDescription = ref('')
 const editPublic = ref(false)
-
-// Temporary songs for testing until the music API is connected
-const testSongs: Song[] = [
-  {
-    song_id: 1,
-    title: 'Bohemian Rhapsody',
-    artist: 'Queen',
-    duration: 355,
-    preview_url: '',
-    cover_url: '',
-  },
-  {
-    song_id: 2,
-    title: 'Hotel California',
-    artist: 'Eagles',
-    duration: 390,
-    preview_url: '',
-    cover_url: '',
-  },
-  {
-    song_id: 3,
-    title: 'Dream On',
-    artist: 'Aerosmith',
-    duration: 268,
-    preview_url: '',
-    cover_url: '',
-  },
-]
-
-function addSong() {
-  songMessage.value = ''
-
-  const song = testSongs.find((entry) => entry.song_id === selectedSong.value)
-
-  if (!song) {
-    songMessage.value = 'Please select a song.'
-    return
-  }
-
-  const alreadyAdded = songs.value.some((entry) => entry.song_id === song.song_id)
-
-  if (alreadyAdded) {
-    songMessage.value = 'This song is already in your playlist.'
-    return
-  }
-
-  playlistStore.addSongToPlaylist(playlistId.value, song)
-
-  songMessage.value = `${song.title} was added to your playlist.`
-  selectedSong.value = 0
-}
 
 function removeSong(song: Song) {
   playlistStore.removeSongFromPlaylist(playlistId.value, song.song_id)
@@ -148,11 +101,21 @@ function formatDuration(duration: number) {
 
   return `${minutes}:${seconds.toString().padStart(2, '0')}`
 }
+
+async function previewSong(song: Song) {
+  songMessage.value = ''
+
+  try {
+    await playerStore.togglePlay(song)
+  } catch {
+    songMessage.value = 'Unable to play this song preview. Please try again.'
+  }
+}
 </script>
 
 <template>
   <main>
-    <RouterLink :to="{ name: 'playlists' }"> Back to My Playlists </RouterLink>
+    <RouterLink :to="{ name: 'playlists' }">Back to My Playlists</RouterLink>
 
     <div v-if="playlist">
       <div v-if="editing">
@@ -200,17 +163,11 @@ function formatDuration(duration: number) {
         <button @click="deletePlaylist">Delete Playlist</button>
       </div>
 
-      <h2>Add a Song</h2>
+      <h2>Add Songs</h2>
 
-      <select v-model="selectedSong" aria-label="Select a song" @change="songMessage = ''">
-        <option :value="0">Select a song</option>
+      <p>Search the music catalog to find and add songs to your playlist.</p>
 
-        <option v-for="song in testSongs" :key="song.song_id" :value="song.song_id">
-          {{ song.title }} - {{ song.artist }}
-        </option>
-      </select>
-
-      <button @click="addSong" :disabled="!selectedSong">Add Song</button>
+      <RouterLink to="/search">Search for Songs</RouterLink>
 
       <p v-if="songMessage" role="status">
         {{ songMessage }}
@@ -223,24 +180,51 @@ function formatDuration(duration: number) {
       <p v-if="songs.length === 0">No songs added yet.</p>
 
       <ol>
-        <li v-for="(song, index) in songs" :key="song.song_id">
-          {{ song.title }} - {{ song.artist }} ({{ formatDuration(song.duration) }})
+        <li v-for="(song, index) in songs" :key="song.song_id" class="song-row">
+          <img
+            v-if="song.cover_url"
+            :src="song.cover_url"
+            :alt="`${song.title} album artwork`"
+            class="song-cover"
+          />
 
-          <button
-            @click="playlistStore.moveSong(playlistId, song.song_id, 'up')"
-            :disabled="index === 0"
-          >
-            Move Up
-          </button>
+          <div class="song-info">
+            <strong>{{ song.title }}</strong>
 
-          <button
-            @click="playlistStore.moveSong(playlistId, song.song_id, 'down')"
-            :disabled="index === songs.length - 1"
-          >
-            Move Down
-          </button>
+            <p>{{ song.artist }} — {{ formatDuration(song.duration) }}</p>
 
-          <button @click="removeSong(song)">Remove</button>
+            <div class="song-actions">
+              <button
+                :disabled="!song.preview_url"
+                @click="previewSong(song)"
+              >
+                {{
+                  !song.preview_url
+                    ? 'No Preview'
+                    : playerStore.currentTrack?.song_id === song.song_id &&
+                        playerStore.isPlaying
+                      ? 'Pause'
+                      : 'Preview'
+                }}
+              </button>
+
+              <button
+                @click="playlistStore.moveSong(playlistId, song.song_id, 'up')"
+                :disabled="index === 0"
+              >
+                Move Up
+              </button>
+
+              <button
+                @click="playlistStore.moveSong(playlistId, song.song_id, 'down')"
+                :disabled="index === songs.length - 1"
+              >
+                Move Down
+              </button>
+
+              <button @click="removeSong(song)">Remove</button>
+            </div>
+          </div>
         </li>
       </ol>
     </div>
@@ -252,3 +236,30 @@ function formatDuration(duration: number) {
     </div>
   </main>
 </template>
+
+<style scoped>
+.song-row {
+  margin: 0.75rem 0;
+}
+
+.song-cover {
+  width: 50px;
+  height: 50px;
+  object-fit: cover;
+  border-radius: 4px;
+  vertical-align: middle;
+  margin-right: 0.75rem;
+}
+
+.song-info {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.song-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+</style>

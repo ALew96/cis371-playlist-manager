@@ -1,6 +1,8 @@
+
 <script setup lang="ts">
 import { RouterLink, RouterView } from 'vue-router'
 import HelloWorld from './components/HelloWorld.vue'
+import PreviewPlayerBar from './components/PreviewPlayerBar.vue'
 </script>
 
 <template>
@@ -12,12 +14,15 @@ import HelloWorld from './components/HelloWorld.vue'
 
       <nav>
         <RouterLink to="/">Home</RouterLink>
+        <RouterLink to="/search">Search</RouterLink>
+        <RouterLink to="/playlists">My Playlists</RouterLink>
         <RouterLink to="/about">About</RouterLink>
       </nav>
     </div>
   </header>
 
   <RouterView />
+  <PreviewPlayerBar />
 </template>
 
 <style scoped>
