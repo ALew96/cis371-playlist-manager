@@ -1,12 +1,14 @@
+
 <script setup lang="ts">
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import HelloWorld from './components/HelloWorld.vue'
+import PreviewPlayerBar from './components/PreviewPlayerBar.vue'
 import { useAuthStore } from './stores/authStore'
 
 const auth = useAuthStore() //tells us who (if anyone) is logged in
 const router = useRouter()
 
-//logs the user out, then sends them to the login page
+//Logs the user out, then sends them to the login page
 async function handleLogout() {
   await auth.logout()
   router.push({ name: 'login' })
@@ -22,7 +24,10 @@ async function handleLogout() {
 
       <nav>
         <RouterLink to="/">Home</RouterLink>
+        <RouterLink to="/search">Search</RouterLink>
+        <RouterLink to="/playlists">My Playlists</RouterLink>
         <RouterLink to="/about">About</RouterLink>
+
         <!-- Shown when logged in -->
         <template v-if="auth.user">
           <span>Hi, {{ auth.user.displayName }}</span>
@@ -39,6 +44,7 @@ async function handleLogout() {
   </header>
 
   <RouterView />
+  <PreviewPlayerBar />
 </template>
 
 <style scoped>

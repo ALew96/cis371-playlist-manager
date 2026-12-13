@@ -46,6 +46,13 @@ const router = createRouter({
       component: () => import('../views/PlaylistDetailView.vue'),
       meta: { requiresAuth: true },
     },
+
+    // Music search (Adam): open to everyone so visitors can browse and preview
+    {
+      path: '/search',
+      name: 'search',
+      component: () => import('../views/SearchView.vue'),
+    },
   ],
 })
 
