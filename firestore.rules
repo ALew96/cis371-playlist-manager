@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // True if someone is logged in
+    function signedIn() { return request.auth != null; }
+
+    // Reads the parent playlist (used by the songs inside a playlist)
+    function pl(pid) { return get(/databases/$(database)/documents/playlists/$(pid)).data; }
+
+    // User profiles: any logged-in user can read; you can only write your own
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Playlists: owner can do everything; anyone can read public ones
+    match /playlists/{pid} {
+      allow read: if resource.data.is_public == true
+                  || (signedIn() && request.auth.uid == resource.data.user_id);
+      allow create: if signedIn() && request.resource.data.user_id == request.auth.uid;
+      allow update: if signedIn() && request.auth.uid == resource.data.user_id
+                    && request.resource.data.user_id == resource.data.user_id;
+      allow delete: if signedIn() && request.auth.uid == resource.data.user_id;
+
+      // Songs inside a playlist follow the playlist's owner/public rules
+      match /songs/{sid} {
+        allow read: if pl(pid).is_public == true
+                    || (signedIn() && request.auth.uid == pl(pid).user_id);
+        allow write: if signedIn() && request.auth.uid == pl(pid).user_id;
+      }
+    }
+
+    // Shared song info from Deezer: anyone can read, logged-in users can add
+    match /songs/{sid} {
+      allow read: if true;
+      allow write: if signedIn();
+    }
+  }
+}
