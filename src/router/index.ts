@@ -27,6 +27,11 @@ const router = createRouter({
       name: 'playlist-detail',
       component: () => import('../views/PlaylistDetailView.vue'),
     },
+    {
+      path: '/search',
+      name: 'search',
+      component: () => import('../views/SearchView.vue'),
+    }
   ],
 })
 

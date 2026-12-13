@@ -12,12 +12,14 @@ import HelloWorld from './components/HelloWorld.vue'
 
       <nav>
         <RouterLink to="/">Home</RouterLink>
+	<RouterLink to="/search">Search</RouterLink>
         <RouterLink to="/about">About</RouterLink>
       </nav>
     </div>
   </header>
 
   <RouterView />
+  <PreviewPlayerBar />
 </template>
 
 <style scoped>
