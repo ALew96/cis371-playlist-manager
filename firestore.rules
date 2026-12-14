@@ -2,39 +2,119 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------- Helpers ----------
+
     // True if someone is logged in
     function signedIn() { return request.auth != null; }
+
+    // True if the logged-in user is the given user ID
+    function isUser(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // The data being written
+    function incoming() { return request.resource.data; }
+
+    // Which fields an update changes
+    function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
     // Reads the parent playlist (used by the songs inside a playlist)
     function pl(pid) { return get(/databases/$(database)/documents/playlists/$(pid)).data; }
 
-    // User profiles: any logged-in user can read; you can only write your own
-    match /users/{uid} {
-      allow read: if signedIn();
-      allow create, update: if signedIn() && request.auth.uid == uid;
+    // Same limits as the playlist forms: name 1-100 chars, description up to 500
+    function validPlaylistText() {
+      return incoming().name is string
+        && incoming().name.size() > 0 && incoming().name.size() <= 100
+        && incoming().description is string && incoming().description.size() <= 500
+        && incoming().is_public is bool;
     }
 
-    // Playlists: owner can do everything; anyone can read public ones
-    match /playlists/{pid} {
-      allow read: if resource.data.is_public == true
-                  || (signedIn() && request.auth.uid == resource.data.user_id);
-      allow create: if signedIn() && request.resource.data.user_id == request.auth.uid;
-      allow update: if signedIn() && request.auth.uid == resource.data.user_id
-                    && request.resource.data.user_id == resource.data.user_id;
-      allow delete: if signedIn() && request.auth.uid == resource.data.user_id;
+    // Preview/cover links must be empty or come from Deezer or Apple (iTunes)
+    function okMediaUrl(u) {
+      return u is string
+        && (u == '' || u.matches('https?://([a-z0-9-]+[.])*(dzcdn[.]net|apple[.]com|mzstatic[.]com)/.*'));
+    }
 
-      // Songs inside a playlist follow the playlist's owner/public rules
+    // A song document must have exactly these fields, and its ID must match song_id
+    function validSong(sid) {
+      return incoming().keys().hasOnly(['song_id', 'title', 'artist', 'duration', 'preview_url', 'cover_url'])
+        && incoming().song_id is int && sid == string(incoming().song_id)
+        && incoming().title is string && incoming().title.size() <= 300
+        && incoming().artist is string && incoming().artist.size() <= 300
+        && incoming().duration is number
+        && okMediaUrl(incoming().preview_url)
+        && okMediaUrl(incoming().cover_url);
+    }
+
+    // ---------- User profiles ----------
+    // Private: you can only read and write your own profile (keeps emails private).
+    match /users/{uid} {
+      allow read: if isUser(uid);
+
+      allow create: if isUser(uid)
+        && incoming().keys().hasOnly(['username', 'email', 'date_created'])
+        && incoming().username is string
+        && incoming().username.size() >= 3 && incoming().username.size() <= 30
+        && incoming().email is string
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().date_created == request.time;
+
+      // Only the username can be changed later
+      allow update: if isUser(uid)
+        && changedKeys().hasOnly(['username'])
+        && incoming().username is string
+        && incoming().username.size() >= 3 && incoming().username.size() <= 30;
+    }
+
+    // ---------- Playlists ----------
+    // Owner can do everything; anyone can read public ones.
+    match /playlists/{pid} {
+      allow read: if resource.data.is_public == true || isUser(resource.data.user_id);
+
+      allow create: if isUser(incoming().user_id)
+        && incoming().keys().hasOnly(['playlist_id', 'user_id', 'name', 'description', 'is_public', 'date_created'])
+        && incoming().playlist_id == pid
+        && incoming().date_created is string
+        && validPlaylistText();
+
+      // Only name, description and public/private can be edited
+      allow update: if isUser(resource.data.user_id)
+        && changedKeys().hasOnly(['name', 'description', 'is_public'])
+        && validPlaylistText();
+
+      allow delete: if isUser(resource.data.user_id);
+
+      // ---------- Songs inside a playlist ----------
+      // Follows the parent playlist's owner/public rules.
       match /songs/{sid} {
-        allow read: if pl(pid).is_public == true
-                    || (signedIn() && request.auth.uid == pl(pid).user_id);
-        allow write: if signedIn() && request.auth.uid == pl(pid).user_id;
+        allow read: if pl(pid).is_public == true || isUser(pl(pid).user_id);
+
+        allow create: if isUser(pl(pid).user_id)
+          && incoming().keys().hasOnly(['playlist_id', 'song_id', 'position', 'date_added'])
+          && incoming().playlist_id == pid
+          && incoming().song_id is int && sid == string(incoming().song_id)
+          && incoming().position is number
+          && incoming().date_added is string;
+
+        // Reordering: only the position can change
+        allow update: if isUser(pl(pid).user_id)
+          && changedKeys().hasOnly(['position'])
+          && incoming().position is number;
+
+        allow delete: if isUser(pl(pid).user_id);
       }
     }
 
-    // Shared song info from Deezer: anyone can read, logged-in users can add
+    // ---------- Shared song info (from Deezer/iTunes) ----------
+    // Anyone can read. Logged-in users can add songs, but can't change an existing
+    // song's title, artist or length. Preview/cover links may refresh (Deezer links expire).
     match /songs/{sid} {
       allow read: if true;
-      allow write: if signedIn();
+
+      allow create: if signedIn() && validSong(sid);
+
+      allow update: if signedIn() && validSong(sid)
+        && incoming().title == resource.data.title
+        && incoming().artist == resource.data.artist
+        && incoming().duration == resource.data.duration;
     }
   }
 }
