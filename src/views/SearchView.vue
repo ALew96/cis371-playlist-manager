@@ -12,14 +12,17 @@ import {
 } from '@/services/deezerService'
 import { usePlayerStore } from '@/stores/playerStore'
 import { usePlaylistStore } from '@/stores/playlistStore'
+import { useAuthStore } from '@/stores/authStore'
 
 const playerStore = usePlayerStore()
 const playlistStore = usePlaylistStore()
+const authStore = useAuthStore()
 
 const searchQuery = ref('')
 const activeTab = ref<'tracks' | 'artists' | 'albums'>('tracks')
 const isLoading = ref(false)
 const errorMessage = ref('')
+const addError = ref('')
 
 const trackResults = ref<Song[]>([])
 const artistResults = ref<ArtistResult[]>([])
@@ -28,9 +31,19 @@ const subHeader = ref('')
 
 // Track selected playlist per song row for "Add to Playlist"
 const selectedPlaylists = ref<Record<number, string>>({})
-const addedFeedback = ref<Record<number, boolean>>({})
+const addedFeedback = ref<Record<number, string>>({})
+const addingSongId = ref<number | null>(null)
 
 let debounceTimer: number | undefined
+
+watch(
+  () => authStore.user?.uid,
+  () => {
+    selectedPlaylists.value = {}
+    addedFeedback.value = {}
+    addError.value = ''
+  },
+)
 
 watch([searchQuery, activeTab], () => {
   window.clearTimeout(debounceTimer)
@@ -51,6 +64,7 @@ watch([searchQuery, activeTab], () => {
 async function runSearch() {
   isLoading.value = true
   errorMessage.value = ''
+
   try {
     if (activeTab.value === 'tracks') {
       trackResults.value = await searchTracks(searchQuery.value)
@@ -68,6 +82,7 @@ async function runSearch() {
 
 async function openArtistTracks(artist: ArtistResult) {
   isLoading.value = true
+
   try {
     trackResults.value = await getArtistTopTracks(artist.id)
     subHeader.value = `Top Tracks by ${artist.name}`
@@ -79,6 +94,7 @@ async function openArtistTracks(artist: ArtistResult) {
 
 async function openAlbumTracks(album: AlbumResult) {
   isLoading.value = true
+
   try {
     trackResults.value = await getAlbumTracks(album.id, album.cover_medium)
     subHeader.value = `Album: ${album.title} — ${album.artist}`
@@ -88,21 +104,50 @@ async function openAlbumTracks(album: AlbumResult) {
   }
 }
 
-function handleAddSong(song: Song) {
-  const playlistId =
-    selectedPlaylists.value[song.song_id] || playlistStore.playlists[0]?.playlist_id
+async function handleAddSong(song: Song) {
+  addError.value = ''
+
+  if (!authStore.user || playlistStore.saving || playlistStore.loading) {
+    return
+  }
+
+  const selectedId = selectedPlaylists.value[song.song_id]
+
+  const playlistId = playlistStore.playlists.some((playlist) => playlist.playlist_id === selectedId)
+    ? selectedId
+    : playlistStore.playlists[0]?.playlist_id
+
   if (!playlistId) return
 
-  playlistStore.addSongToPlaylist(playlistId, song)
-  addedFeedback.value[song.song_id] = true
-  window.setTimeout(() => {
-    addedFeedback.value[song.song_id] = false
-  }, 1500)
+  addingSongId.value = song.song_id
+
+  const userId = authStore.user.uid
+
+  try {
+    const added = await playlistStore.addSongToPlaylist(playlistId, song)
+
+    if (authStore.user?.uid !== userId) return
+
+    addedFeedback.value[song.song_id] = added ? 'Added!' : 'Already Added'
+
+    window.setTimeout(() => {
+      if (authStore.user?.uid === userId) {
+        addedFeedback.value[song.song_id] = ''
+      }
+    }, 1500)
+  } catch {
+    if (authStore.user?.uid === userId) {
+      addError.value = playlistStore.error || 'Unable to add this song. Please try again.'
+    }
+  } finally {
+    addingSongId.value = null
+  }
 }
 
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60)
   const secs = seconds % 60
+
   return `${mins}:${secs.toString().padStart(2, '0')}`
 }
 </script>
@@ -123,9 +168,11 @@ function formatDuration(seconds: number): string {
         <button :class="{ active: activeTab === 'tracks' }" @click="activeTab = 'tracks'">
           Songs
         </button>
+
         <button :class="{ active: activeTab === 'artists' }" @click="activeTab = 'artists'">
           Artists
         </button>
+
         <button :class="{ active: activeTab === 'albums' }" @click="activeTab = 'albums'">
           Albums
         </button>
@@ -133,23 +180,34 @@ function formatDuration(seconds: number): string {
     </div>
 
     <p v-if="isLoading">Searching...</p>
-    <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
+
+    <p v-if="errorMessage" class="error" role="alert">
+      {{ errorMessage }}
+    </p>
+
+    <p v-if="addError" class="error" role="alert">
+      {{ addError }}
+    </p>
+
+    <p v-if="authStore.user && playlistStore.error && !addError" class="error" role="alert">
+      {{ playlistStore.error }}
+    </p>
+
     <h2 v-if="subHeader">{{ subHeader }}</h2>
 
     <!-- Songs List -->
     <div v-if="activeTab === 'tracks' && trackResults.length" class="results-list">
       <div v-for="song in trackResults" :key="song.song_id" class="result-row">
         <img :src="song.cover_url" alt="" class="thumb" />
+
         <div class="meta">
           <div class="song-title">{{ song.title }}</div>
+
           <div class="song-sub">{{ song.artist }} • {{ formatDuration(song.duration) }}</div>
         </div>
 
         <div class="actions">
-          <button
-            :disabled="!song.preview_url"
-            @click="playerStore.togglePlay(song)"
-          >
+          <button :disabled="!song.preview_url" @click="playerStore.togglePlay(song)">
             {{
               !song.preview_url
                 ? 'No Preview'
@@ -159,8 +217,23 @@ function formatDuration(seconds: number): string {
             }}
           </button>
 
-          <template v-if="playlistStore.playlists.length">
-            <select v-model="selectedPlaylists[song.song_id]">
+          <span v-if="!authStore.user" class="hint">
+            <RouterLink :to="{ name: 'login', query: { redirect: '/search' } }">
+              Log in
+            </RouterLink>
+            to add songs
+          </span>
+
+          <span v-else-if="playlistStore.loading" class="hint"> Loading playlists... </span>
+
+          <template v-else-if="playlistStore.playlists.length">
+            <select
+              v-model="selectedPlaylists[song.song_id]"
+              :disabled="playlistStore.saving"
+              @change="addedFeedback[song.song_id] = ''"
+            >
+              <option disabled value="">Select a playlist</option>
+
               <option
                 v-for="pl in playlistStore.playlists"
                 :key="pl.playlist_id"
@@ -169,11 +242,21 @@ function formatDuration(seconds: number): string {
                 {{ pl.name }}
               </option>
             </select>
-            <button @click="handleAddSong(song)">
-              {{ addedFeedback[song.song_id] ? 'Added!' : '+ Add' }}
+
+            <button
+              :disabled="playlistStore.saving || playlistStore.loading"
+              @click="handleAddSong(song)"
+            >
+              {{
+                addingSongId === song.song_id ? 'Adding...' : addedFeedback[song.song_id] || '+ Add'
+              }}
             </button>
           </template>
-          <span v-else class="hint">Create a playlist first to add songs</span>
+
+          <span v-else class="hint">
+            <RouterLink :to="{ name: 'playlists' }"> Create a playlist </RouterLink>
+            first to add songs
+          </span>
         </div>
       </div>
     </div>
@@ -214,21 +297,25 @@ function formatDuration(seconds: number): string {
   margin: 0 auto;
   padding: 1.5rem 1rem 6rem;
 }
+
 .search-input {
   width: 100%;
   padding: 0.75rem;
   font-size: 1rem;
   margin-bottom: 0.75rem;
 }
+
 .tabs {
   display: flex;
   gap: 0.5rem;
   margin-bottom: 1.25rem;
 }
+
 .tabs button.active {
   font-weight: bold;
   text-decoration: underline;
 }
+
 .result-row {
   display: flex;
   align-items: center;
@@ -236,32 +323,39 @@ function formatDuration(seconds: number): string {
   padding: 0.6rem 0;
   border-bottom: 1px solid #2c2c2c;
 }
+
 .thumb {
   width: 50px;
   height: 50px;
   border-radius: 4px;
 }
+
 .meta {
   flex: 1;
 }
+
 .song-title {
   font-weight: 600;
 }
+
 .song-sub,
 .hint {
   font-size: 0.85rem;
   opacity: 0.8;
 }
+
 .actions {
   display: flex;
   gap: 0.5rem;
   align-items: center;
 }
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 1rem;
 }
+
 .card {
   cursor: pointer;
   text-align: center;
@@ -269,10 +363,12 @@ function formatDuration(seconds: number): string {
   border: 1px solid #333;
   border-radius: 8px;
 }
+
 .card-img {
   width: 100%;
   border-radius: 6px;
 }
+
 .error {
   color: #ff6b6b;
 }

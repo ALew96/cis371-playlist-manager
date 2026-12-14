@@ -1,6 +1,5 @@
-
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlayerStore } from '../stores/playerStore'
@@ -14,41 +13,74 @@ const playerStore = usePlayerStore()
 const playlistId = computed(() => String(route.params.id))
 
 const playlist = computed(() =>
-  playlistStore.playlists.find((entry) => entry.playlist_id === playlistId.value),
+  playlistStore.allPlaylists.find((entry) => entry.playlist_id === playlistId.value),
 )
+
+const isOwner = computed(() => playlistStore.isOwner(playlistId.value))
 
 const songs = computed(() => playlistStore.getPlaylistSongs(playlistId.value))
 
-const totalDuration = computed(() =>
-  songs.value.reduce((total, song) => total + song.duration, 0),
-)
+const totalDuration = computed(() => songs.value.reduce((total, song) => total + song.duration, 0))
 
 const songMessage = ref('')
 const editError = ref('')
+const actionError = ref('')
 
 const editing = ref(false)
 const editName = ref('')
 const editDescription = ref('')
 const editPublic = ref(false)
 
-function removeSong(song: Song) {
-  playlistStore.removeSongFromPlaylist(playlistId.value, song.song_id)
+watch([playlistId, isOwner], () => {
+  editing.value = false
+  editError.value = ''
+  actionError.value = ''
+  songMessage.value = ''
+})
 
-  songMessage.value = `${song.title} was removed from your playlist.`
+async function removeSong(song: Song) {
+  if (!isOwner.value || playlistStore.saving) return
+
+  songMessage.value = ''
+  actionError.value = ''
+
+  try {
+    await playlistStore.removeSongFromPlaylist(playlistId.value, song.song_id)
+
+    songMessage.value = `${song.title} was removed from your playlist.`
+  } catch {
+    actionError.value = 'Unable to remove song. Please try again.'
+  }
+}
+
+async function moveSong(song: Song, direction: 'up' | 'down') {
+  if (!isOwner.value || playlistStore.saving) return
+
+  songMessage.value = ''
+  actionError.value = ''
+
+  try {
+    await playlistStore.moveSong(playlistId.value, song.song_id, direction)
+  } catch {
+    actionError.value = 'Unable to reorder songs. Please try again.'
+  }
 }
 
 function startEditing() {
-  if (!playlist.value) return
+  if (!playlist.value || !isOwner.value) return
 
   editName.value = playlist.value.name
   editDescription.value = playlist.value.description
   editPublic.value = playlist.value.is_public
 
   editError.value = ''
+  actionError.value = ''
   editing.value = true
 }
 
-function saveEdit() {
+async function saveEdit() {
+  if (!isOwner.value || playlistStore.saving) return
+
   editError.value = ''
 
   if (!editName.value.trim()) {
@@ -66,14 +98,18 @@ function saveEdit() {
     return
   }
 
-  playlistStore.updatePlaylist(
-    playlistId.value,
-    editName.value.trim(),
-    editDescription.value.trim(),
-    editPublic.value,
-  )
+  try {
+    await playlistStore.updatePlaylist(
+      playlistId.value,
+      editName.value.trim(),
+      editDescription.value.trim(),
+      editPublic.value,
+    )
 
-  editing.value = false
+    editing.value = false
+  } catch {
+    editError.value = 'Unable to save playlist changes. Please try again.'
+  }
 }
 
 function cancelEdit() {
@@ -81,8 +117,8 @@ function cancelEdit() {
   editError.value = ''
 }
 
-function deletePlaylist() {
-  if (!playlist.value) return
+async function deletePlaylist() {
+  if (!playlist.value || !isOwner.value || playlistStore.saving) return
 
   const confirmed = window.confirm(
     `Are you sure you want to delete "${playlist.value.name}"? This cannot be undone.`,
@@ -90,9 +126,15 @@ function deletePlaylist() {
 
   if (!confirmed) return
 
-  playlistStore.deletePlaylist(playlistId.value)
+  actionError.value = ''
 
-  router.push({ name: 'playlists' })
+  try {
+    await playlistStore.deletePlaylist(playlistId.value)
+
+    await router.push({ name: 'playlists' })
+  } catch {
+    actionError.value = 'Unable to delete playlist. Please try again.'
+  }
 }
 
 function formatDuration(duration: number) {
@@ -104,27 +146,49 @@ function formatDuration(duration: number) {
 
 async function previewSong(song: Song) {
   songMessage.value = ''
+  actionError.value = ''
 
   try {
     await playerStore.togglePlay(song)
   } catch {
-    songMessage.value = 'Unable to play this song preview. Please try again.'
+    actionError.value = 'Unable to play this song preview. Please try again.'
   }
 }
 </script>
 
 <template>
   <main>
-    <RouterLink :to="{ name: 'playlists' }">Back to My Playlists</RouterLink>
+    <RouterLink :to="{ name: 'playlists' }"> Back to My Playlists </RouterLink>
 
-    <div v-if="playlist">
-      <div v-if="editing">
+    <p v-if="playlistStore.loading" role="status">Loading playlist...</p>
+
+    <div v-else-if="playlistStore.error && !playlist" role="alert">
+      <p>{{ playlistStore.error }}</p>
+
+      <button :disabled="playlistStore.saving" @click="playlistStore.loadPlaylists()">
+        Reload Playlist
+      </button>
+    </div>
+
+    <div v-else-if="playlist">
+      <p v-if="playlistStore.saving" role="status">Saving changes...</p>
+
+      <p v-if="actionError" role="alert">
+        {{ actionError }}
+      </p>
+
+      <div v-if="editing && isOwner">
         <h1>Edit Playlist</h1>
 
         <form @submit.prevent="saveEdit">
           <label>
             Playlist Name
-            <input v-model="editName" placeholder="Playlist name" maxlength="100" />
+            <input
+              v-model="editName"
+              placeholder="Playlist name"
+              maxlength="100"
+              :disabled="playlistStore.saving"
+            />
           </label>
 
           <label>
@@ -133,11 +197,12 @@ async function previewSong(song: Song) {
               v-model="editDescription"
               placeholder="Playlist description"
               maxlength="500"
+              :disabled="playlistStore.saving"
             ></textarea>
           </label>
 
           <label>
-            <input type="checkbox" v-model="editPublic" />
+            <input type="checkbox" v-model="editPublic" :disabled="playlistStore.saving" />
             Public Playlist
           </label>
 
@@ -145,9 +210,11 @@ async function previewSong(song: Song) {
             {{ editError }}
           </p>
 
-          <button type="submit">Save Changes</button>
+          <button type="submit" :disabled="playlistStore.saving">
+            {{ playlistStore.saving ? 'Saving...' : 'Save Changes' }}
+          </button>
 
-          <button type="button" @click="cancelEdit">Cancel</button>
+          <button type="button" :disabled="playlistStore.saving" @click="cancelEdit">Cancel</button>
         </form>
       </div>
 
@@ -158,16 +225,22 @@ async function previewSong(song: Song) {
 
         <p>{{ playlist.is_public ? 'Public' : 'Private' }}</p>
 
-        <button @click="startEditing">Edit Playlist</button>
+        <template v-if="isOwner">
+          <button :disabled="playlistStore.saving" @click="startEditing">Edit Playlist</button>
 
-        <button @click="deletePlaylist">Delete Playlist</button>
+          <button :disabled="playlistStore.saving" @click="deletePlaylist">Delete Playlist</button>
+        </template>
+
+        <p v-else>You are viewing a public playlist shared by another user.</p>
       </div>
 
-      <h2>Add Songs</h2>
+      <template v-if="isOwner">
+        <h2>Add Songs</h2>
 
-      <p>Search the music catalog to find and add songs to your playlist.</p>
+        <p>Search the music catalog to find and add songs to your playlist.</p>
 
-      <RouterLink to="/search">Search for Songs</RouterLink>
+        <RouterLink to="/search">Search for Songs</RouterLink>
+      </template>
 
       <p v-if="songMessage" role="status">
         {{ songMessage }}
@@ -194,35 +267,33 @@ async function previewSong(song: Song) {
             <p>{{ song.artist }} — {{ formatDuration(song.duration) }}</p>
 
             <div class="song-actions">
-              <button
-                :disabled="!song.preview_url"
-                @click="previewSong(song)"
-              >
+              <button :disabled="!song.preview_url" @click="previewSong(song)">
                 {{
                   !song.preview_url
                     ? 'No Preview'
-                    : playerStore.currentTrack?.song_id === song.song_id &&
-                        playerStore.isPlaying
+                    : playerStore.currentTrack?.song_id === song.song_id && playerStore.isPlaying
                       ? 'Pause'
                       : 'Preview'
                 }}
               </button>
 
-              <button
-                @click="playlistStore.moveSong(playlistId, song.song_id, 'up')"
-                :disabled="index === 0"
-              >
-                Move Up
-              </button>
+              <template v-if="isOwner">
+                <button
+                  @click="moveSong(song, 'up')"
+                  :disabled="index === 0 || playlistStore.saving"
+                >
+                  Move Up
+                </button>
 
-              <button
-                @click="playlistStore.moveSong(playlistId, song.song_id, 'down')"
-                :disabled="index === songs.length - 1"
-              >
-                Move Down
-              </button>
+                <button
+                  @click="moveSong(song, 'down')"
+                  :disabled="index === songs.length - 1 || playlistStore.saving"
+                >
+                  Move Down
+                </button>
 
-              <button @click="removeSong(song)">Remove</button>
+                <button :disabled="playlistStore.saving" @click="removeSong(song)">Remove</button>
+              </template>
             </div>
           </div>
         </li>

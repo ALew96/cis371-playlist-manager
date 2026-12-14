@@ -13,13 +13,10 @@ const router = createRouter({
     {
       path: '/about',
       name: 'about',
-      // route level code-splitting
-      // this generates a separate chunk (About.[hash].js) for this route
-      // which is lazy-loaded when the route is visited.
       component: () => import('../views/AboutView.vue'),
     },
 
-    // Auth pages: guestOnly means logged-in users get sent to their playlists instead
+    // Authentication pages
     {
       path: '/login',
       name: 'login',
@@ -33,21 +30,23 @@ const router = createRouter({
       meta: { guestOnly: true },
     },
 
-    // Playlist pages: requiresAuth means you must be logged in to open them
+    // Personal playlists require authentication
     {
       path: '/playlists',
       name: 'playlists',
       component: () => import('../views/PlaylistView.vue'),
       meta: { requiresAuth: true },
     },
+
+    // Public playlists can be viewed without logging in.
+    // Private playlist access is enforced by Firestore.
     {
       path: '/playlists/:id',
       name: 'playlist-detail',
       component: () => import('../views/PlaylistDetailView.vue'),
-      meta: { requiresAuth: true },
     },
 
-    // Music search (Adam): open to everyone so visitors can browse and preview
+    // Music search is available to everyone
     {
       path: '/search',
       name: 'search',
@@ -56,17 +55,15 @@ const router = createRouter({
   ],
 })
 
-// Runs before every page change.
-// Waits for Firebase to finish checking for a saved login (so a page refresh
-// doesn't wrongly bounce a logged-in user), then:
-//  - not logged in + protected page -> go to login, remembering where they were headed
-//  - logged in + login/register page -> go to My Playlists
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.ready
 
   if (to.meta.requiresAuth && !auth.user) {
-    return { name: 'login', query: { redirect: to.fullPath } }
+    return {
+      name: 'login',
+      query: { redirect: to.fullPath },
+    }
   }
 
   if (to.meta.guestOnly && auth.user) {
