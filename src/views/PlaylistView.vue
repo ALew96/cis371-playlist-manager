@@ -14,22 +14,19 @@ const sortBy = ref('newest')
 
 const filteredPlaylists = computed(() => {
   let playlists = [...playlistStore.playlists]
-
   const query = searchQuery.value.trim().toLowerCase()
 
   if (query) {
     playlists = playlists.filter(
       (playlist) =>
         playlist.name.toLowerCase().includes(query) ||
-        playlist.description.toLowerCase().includes(query),
+        (playlist.description || '').toLowerCase().includes(query),
     )
   }
 
   if (privacyFilter.value === 'public') {
     playlists = playlists.filter((playlist) => playlist.is_public)
-  }
-
-  if (privacyFilter.value === 'private') {
+  } else if (privacyFilter.value === 'private') {
     playlists = playlists.filter((playlist) => !playlist.is_public)
   }
 
@@ -37,20 +34,19 @@ const filteredPlaylists = computed(() => {
     case 'name-asc':
       playlists.sort((a, b) => a.name.localeCompare(b.name))
       break
-
     case 'name-desc':
       playlists.sort((a, b) => b.name.localeCompare(a.name))
       break
-
     case 'oldest':
       playlists.sort(
-        (a, b) => new Date(a.date_created).getTime() - new Date(b.date_created).getTime(),
+        (a, b) =>
+          new Date(a.date_created).getTime() - new Date(b.date_created).getTime(),
       )
       break
-
     default:
       playlists.sort(
-        (a, b) => new Date(b.date_created).getTime() - new Date(a.date_created).getTime(),
+        (a, b) =>
+          new Date(b.date_created).getTime() - new Date(a.date_created).getTime(),
       )
   }
 
@@ -77,7 +73,6 @@ async function createPlaylist() {
 
   try {
     await playlistStore.createPlaylist(name.value.trim(), description.value.trim())
-
     name.value = ''
     description.value = ''
   } catch {
@@ -86,18 +81,20 @@ async function createPlaylist() {
 }
 
 function getTotalDuration(playlistId: string) {
-  const songs = playlistStore.getPlaylistSongs(playlistId)
-
-  const duration = songs.reduce((total, song) => total + song.duration, 0)
+  const duration = playlistStore
+    .getPlaylistSongs(playlistId)
+    .reduce((total, song) => total + song.duration, 0)
 
   const minutes = Math.floor(duration / 60)
   const seconds = duration % 60
-
   return `${minutes}:${seconds.toString().padStart(2, '0')}`
 }
 
 function formatDate(date: string) {
-  return new Date(date).toLocaleDateString()
+  const parsedDate = new Date(date)
+  return Number.isNaN(parsedDate.getTime())
+    ? 'Date unavailable'
+    : parsedDate.toLocaleDateString()
 }
 
 function resetFilters() {
@@ -108,192 +105,258 @@ function resetFilters() {
 </script>
 
 <template>
-  <main>
-    <h1>My Playlists</h1>
+  <main class="playlists-page">
+    <header class="page-heading">
+      <div>
+        <p class="eyebrow">YOUR COLLECTION</p>
+        <h1>Playlists</h1>
+        <p class="page-description">
+          Build collections around the music you love and discover playlists shared by others.
+        </p>
+      </div>
+    </header>
 
-    <p v-if="playlistStore.loading" role="status">Loading playlists...</p>
+    <p v-if="playlistStore.loading" class="status-message" role="status">
+      Loading playlists...
+    </p>
 
-    <div v-if="playlistStore.error" role="alert">
+    <section v-if="playlistStore.error" class="notice notice-error" role="alert">
       <p>{{ playlistStore.error }}</p>
-
       <button
+        class="button button-secondary"
         :disabled="playlistStore.loading || playlistStore.saving"
         @click="playlistStore.loadPlaylists()"
       >
         Reload Playlists
       </button>
-    </div>
+    </section>
 
-    <h2>Create a Playlist</h2>
+    <section class="panel create-playlist-panel">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">START A COLLECTION</p>
+          <h2>Create a Playlist</h2>
+          <p class="section-description">Give your playlist a name and a short description.</p>
+        </div>
+      </div>
 
-    <form @submit.prevent="createPlaylist">
-      <label>
-        Playlist Name
-        <input
-          v-model="name"
-          placeholder="Playlist name"
-          maxlength="100"
-          :disabled="playlistStore.saving"
-        />
-      </label>
+      <form class="playlist-form" @submit.prevent="createPlaylist">
+        <label>
+          Playlist Name
+          <input
+            v-model="name"
+            placeholder="e.g. Late Night Favorites"
+            maxlength="100"
+            :disabled="playlistStore.saving"
+          />
+        </label>
 
-      <label>
-        Description
-        <textarea
-          v-model="description"
-          placeholder="Playlist description"
-          maxlength="500"
-          :disabled="playlistStore.saving"
-        ></textarea>
-      </label>
+        <label>
+          Description
+          <textarea
+            v-model="description"
+            placeholder="What kind of music belongs in this playlist?"
+            maxlength="500"
+            rows="3"
+            :disabled="playlistStore.saving"
+          />
+        </label>
 
-      <p v-if="formError" role="alert">
-        {{ formError }}
-      </p>
+        <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
 
-      <button type="submit" :disabled="playlistStore.loading || playlistStore.saving">
-        {{ playlistStore.saving ? 'Saving...' : 'Create Playlist' }}
-      </button>
-    </form>
+        <div class="form-footer">
+          <span class="field-hint">Names can be up to 100 characters.</span>
+          <button
+            class="button button-primary"
+            type="submit"
+            :disabled="playlistStore.loading || playlistStore.saving"
+          >
+            {{ playlistStore.saving ? 'Saving...' : 'Create Playlist' }}
+          </button>
+        </div>
+      </form>
+    </section>
 
-    <h2>Your Playlists ({{ playlistStore.playlists.length }})</h2>
+    <section class="playlist-section">
+      <div class="section-heading section-heading-row">
+        <div>
+          <p class="eyebrow">MADE BY YOU</p>
+          <h2>Your Playlists <span class="count-badge">{{ playlistStore.playlists.length }}</span></h2>
+        </div>
+      </div>
 
-    <div v-if="playlistStore.playlists.length > 0">
-      <label>
-        Search
-        <input v-model="searchQuery" placeholder="Search playlists" />
-      </label>
+      <div v-if="playlistStore.playlists.length > 0" class="filter-panel">
+        <label class="filter-search">
+          Search playlists
+          <input v-model="searchQuery" type="search" placeholder="Find a playlist..." />
+        </label>
 
-      <label>
-        Privacy
-        <select v-model="privacyFilter">
-          <option value="all">All Playlists</option>
-          <option value="public">Public</option>
-          <option value="private">Private</option>
-        </select>
-      </label>
+        <label>
+          Privacy
+          <select v-model="privacyFilter">
+            <option value="all">All Playlists</option>
+            <option value="public">Public</option>
+            <option value="private">Private</option>
+          </select>
+        </label>
 
-      <label>
-        Sort By
-        <select v-model="sortBy">
-          <option value="newest">Newest First</option>
-          <option value="oldest">Oldest First</option>
-          <option value="name-asc">Name (A-Z)</option>
-          <option value="name-desc">Name (Z-A)</option>
-        </select>
-      </label>
+        <label>
+          Sort By
+          <select v-model="sortBy">
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="name-asc">Name (A-Z)</option>
+            <option value="name-desc">Name (Z-A)</option>
+          </select>
+        </label>
 
-      <button @click="resetFilters">Reset Filters</button>
+        <button class="button button-quiet filter-reset" @click="resetFilters">
+          Reset
+        </button>
 
-      <p>
-        Showing {{ filteredPlaylists.length }} of {{ playlistStore.playlists.length }} playlists
-      </p>
-    </div>
+        <p class="filter-count">
+          Showing {{ filteredPlaylists.length }} of {{ playlistStore.playlists.length }}
+        </p>
+      </div>
 
-    <template v-if="!playlistStore.loading && !playlistStore.error">
-      <p v-if="playlistStore.playlists.length === 0">No playlists created yet.</p>
-
-      <p v-else-if="filteredPlaylists.length === 0" role="status">
-        No playlists match your search or filters.
-      </p>
-    </template>
-
-    <div v-for="playlist in filteredPlaylists" :key="playlist.playlist_id">
-      <h3>
-        <RouterLink
-          :to="{
-            name: 'playlist-detail',
-            params: { id: playlist.playlist_id },
-          }"
-        >
-          {{ playlist.name }}
-        </RouterLink>
-      </h3>
-
-      <p>
-        {{ playlist.description || 'No description provided.' }}
-      </p>
-
-      <p>
-        {{ playlist.is_public ? 'Public' : 'Private' }}
-      </p>
-
-      <p>
-        Songs:
-        {{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }}
-      </p>
-
-      <p>
-        Total Duration:
-        {{ getTotalDuration(playlist.playlist_id) }}
-      </p>
-
-      <p>Created: {{ formatDate(playlist.date_created) }}</p>
-
-      <RouterLink
-        :to="{
-          name: 'playlist-detail',
-          params: { id: playlist.playlist_id },
-        }"
+      <div
+        v-if="!playlistStore.loading && !playlistStore.error && playlistStore.playlists.length === 0"
+        class="empty-state"
       >
-        View Playlist
-      </RouterLink>
+        <div class="empty-state-icon" aria-hidden="true">♫</div>
+        <h3>Your collection starts here</h3>
+        <p>You haven't created a playlist yet. Create one above to get started.</p>
+      </div>
 
-      <hr />
-    </div>
-
-    <h2>Public Playlists ({{ playlistStore.publicPlaylists.length }})</h2>
-
-    <p>Discover playlists shared by other users.</p>
-
-    <p
-      v-if="
-        !playlistStore.loading && !playlistStore.error && playlistStore.publicPlaylists.length === 0
-      "
-    >
-      No public playlists available yet.
-    </p>
-
-    <div v-for="playlist in playlistStore.publicPlaylists" :key="playlist.playlist_id">
-      <h3>
-        <RouterLink
-          :to="{
-            name: 'playlist-detail',
-            params: { id: playlist.playlist_id },
-          }"
-        >
-          {{ playlist.name }}
-        </RouterLink>
-      </h3>
-
-      <p>
-        {{ playlist.description || 'No description provided.' }}
-      </p>
-
-      <p>Public</p>
-
-      <p>
-        Songs:
-        {{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }}
-      </p>
-
-      <p>
-        Total Duration:
-        {{ getTotalDuration(playlist.playlist_id) }}
-      </p>
-
-      <p>Created: {{ formatDate(playlist.date_created) }}</p>
-
-      <RouterLink
-        :to="{
-          name: 'playlist-detail',
-          params: { id: playlist.playlist_id },
-        }"
+      <div
+        v-else-if="!playlistStore.loading && filteredPlaylists.length === 0"
+        class="empty-state compact-empty"
+        role="status"
       >
-        View Playlist
-      </RouterLink>
+        <h3>No matching playlists</h3>
+        <p>Try another search or adjust your filters.</p>
+        <button class="button button-secondary" @click="resetFilters">Clear Filters</button>
+      </div>
 
-      <hr />
-    </div>
+      <div v-else class="playlist-grid">
+        <article
+          v-for="playlist in filteredPlaylists"
+          :key="playlist.playlist_id"
+          class="playlist-card"
+        >
+          <RouterLink
+            class="playlist-artwork"
+            :to="{ name: 'playlist-detail', params: { id: playlist.playlist_id } }"
+            :aria-label="`Open ${playlist.name}`"
+          >
+            <span class="artwork-note" aria-hidden="true">♫</span>
+            <span class="artwork-count">
+              {{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }} TRACKS
+            </span>
+          </RouterLink>
+
+          <div class="playlist-card-body">
+            <div class="playlist-card-title-row">
+              <h3>
+                <RouterLink
+                  :to="{ name: 'playlist-detail', params: { id: playlist.playlist_id } }"
+                >
+                  {{ playlist.name }}
+                </RouterLink>
+              </h3>
+              <span :class="['privacy-pill', playlist.is_public ? 'is-public' : 'is-private']">
+                {{ playlist.is_public ? 'Public' : 'Private' }}
+              </span>
+            </div>
+
+            <p class="playlist-description">
+              {{ playlist.description || 'No description provided.' }}
+            </p>
+
+            <div class="playlist-card-meta">
+              <span>{{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }} songs</span>
+              <span>{{ getTotalDuration(playlist.playlist_id) }}</span>
+            </div>
+
+            <div class="playlist-card-footer">
+              <span>Created {{ formatDate(playlist.date_created) }}</span>
+              <RouterLink
+                class="text-link"
+                :to="{ name: 'playlist-detail', params: { id: playlist.playlist_id } }"
+              >
+                View Playlist <span aria-hidden="true">→</span>
+              </RouterLink>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="playlist-section public-section">
+      <div class="section-heading">
+        <p class="eyebrow">COMMUNITY</p>
+        <h2>Public Playlists <span class="count-badge">{{ playlistStore.publicPlaylists.length }}</span></h2>
+        <p class="section-description">Discover playlists shared by other users.</p>
+      </div>
+
+      <div
+        v-if="!playlistStore.loading && !playlistStore.error && playlistStore.publicPlaylists.length === 0"
+        class="empty-state compact-empty"
+      >
+        <h3>No public playlists yet</h3>
+        <p>When other users share playlists, you'll find them here.</p>
+      </div>
+
+      <div v-else class="playlist-grid">
+        <article
+          v-for="playlist in playlistStore.publicPlaylists"
+          :key="playlist.playlist_id"
+          class="playlist-card public-playlist-card"
+        >
+          <RouterLink
+            class="playlist-artwork community-artwork"
+            :to="{ name: 'playlist-detail', params: { id: playlist.playlist_id } }"
+            :aria-label="`Open ${playlist.name}`"
+          >
+            <span class="artwork-note" aria-hidden="true">♫</span>
+            <span class="artwork-count">
+              {{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }} TRACKS
+            </span>
+          </RouterLink>
+
+          <div class="playlist-card-body">
+            <div class="playlist-card-title-row">
+              <h3>
+                <RouterLink
+                  :to="{ name: 'playlist-detail', params: { id: playlist.playlist_id } }"
+                >
+                  {{ playlist.name }}
+                </RouterLink>
+              </h3>
+              <span class="privacy-pill is-public">Public</span>
+            </div>
+
+            <p class="playlist-description">
+              {{ playlist.description || 'No description provided.' }}
+            </p>
+
+            <div class="playlist-card-meta">
+              <span>{{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }} songs</span>
+              <span>{{ getTotalDuration(playlist.playlist_id) }}</span>
+            </div>
+
+            <div class="playlist-card-footer">
+              <span>Created {{ formatDate(playlist.date_created) }}</span>
+              <RouterLink
+                class="text-link"
+                :to="{ name: 'playlist-detail', params: { id: playlist.playlist_id } }"
+              >
+                Explore <span aria-hidden="true">→</span>
+              </RouterLink>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
   </main>
 </template>
