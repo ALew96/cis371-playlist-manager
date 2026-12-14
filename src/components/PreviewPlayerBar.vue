@@ -10,20 +10,31 @@ const playerStore = usePlayerStore()
       <img
         v-if="playerStore.currentTrack.cover_url"
         :src="playerStore.currentTrack.cover_url"
-        alt="Cover art"
+        :alt="`${playerStore.currentTrack.title} cover art`"
         class="cover"
       />
-      <div>
+
+      <div class="track-details">
         <div class="title">{{ playerStore.currentTrack.title }}</div>
-        <div class="artist">{{ playerStore.currentTrack.artist }} (30s Preview)</div>
+        <div class="artist">
+          {{ playerStore.currentTrack.artist }}
+          <span class="preview-label">30s PREVIEW</span>
+        </div>
       </div>
     </div>
 
     <div class="controls">
-      <button @click="playerStore.togglePlay(playerStore.currentTrack)">
+      <button
+        class="play-button"
+        :disabled="!playerStore.currentTrack.preview_url"
+        @click="playerStore.togglePlay(playerStore.currentTrack)"
+      >
         {{ playerStore.isPlaying ? 'Pause' : 'Play' }}
       </button>
-      <button @click="playerStore.stop()">Close</button>
+
+      <button class="close-button" @click="playerStore.stop()">
+        Close
+      </button>
     </div>
   </div>
 </template>
@@ -31,51 +42,115 @@ const playerStore = usePlayerStore()
 <style scoped>
 .preview-bar {
   position: fixed;
+  z-index: 100;
   bottom: 0;
   left: 0;
   right: 0;
-  background: #181818;
-  color: #fff;
+
+  min-height: var(--player-height);
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 0.75rem 1.5rem;
-  border-top: 1px solid #333;
-  z-index: 100;
+  justify-content: space-between;
+  gap: 20px;
+
+  padding: 10px 30px;
+
+  background: #17263a;
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 25px rgba(0, 0, 0, 0.2);
 }
 
 .track-info {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 14px;
+  min-width: 0;
 }
 
 .cover {
-  width: 48px;
-  height: 48px;
-  border-radius: 4px;
+  width: 50px;
+  height: 50px;
+  flex-shrink: 0;
   object-fit: cover;
+  border-radius: 8px;
+  background: var(--card-background);
+}
+
+.track-details {
+  min-width: 0;
 }
 
 .title {
-  font-weight: 600;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .artist {
-  font-size: 0.85rem;
-  color: #b3b3b3;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.preview-label {
+  margin-left: 7px;
+  color: var(--accent-hover);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
 }
 
 .controls {
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
-button {
-  padding: 0.4rem 0.9rem;
-  border-radius: 4px;
-  border: none;
-  cursor: pointer;
-  font-weight: 600;
+.controls button {
+  padding: 8px 17px;
+  font-size: 12px;
+}
+
+.play-button {
+  min-width: 85px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.play-button:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: #101827;
+}
+
+.close-button {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 500px) {
+  .preview-bar {
+    padding: 10px 14px;
+  }
+
+  .cover {
+    width: 42px;
+    height: 42px;
+  }
+
+  .controls {
+    gap: 5px;
+  }
+
+  .controls button {
+    padding: 7px 10px;
+  }
+
+  .preview-label {
+    display: none;
+  }
 }
 </style>
