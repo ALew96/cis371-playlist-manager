@@ -57,7 +57,7 @@ const filteredPlaylists = computed(() => {
   return playlists
 })
 
-function createPlaylist() {
+async function createPlaylist() {
   formError.value = ''
 
   if (!name.value.trim()) {
@@ -75,10 +75,14 @@ function createPlaylist() {
     return
   }
 
-  playlistStore.createPlaylist(name.value.trim(), description.value.trim())
+  try {
+    await playlistStore.createPlaylist(name.value.trim(), description.value.trim())
 
-  name.value = ''
-  description.value = ''
+    name.value = ''
+    description.value = ''
+  } catch {
+    formError.value = 'Unable to create playlist. Please try again.'
+  }
 }
 
 function getTotalDuration(playlistId: string) {
@@ -107,12 +111,30 @@ function resetFilters() {
   <main>
     <h1>My Playlists</h1>
 
+    <p v-if="playlistStore.loading" role="status">Loading playlists...</p>
+
+    <div v-if="playlistStore.error" role="alert">
+      <p>{{ playlistStore.error }}</p>
+
+      <button
+        :disabled="playlistStore.loading || playlistStore.saving"
+        @click="playlistStore.loadPlaylists()"
+      >
+        Reload Playlists
+      </button>
+    </div>
+
     <h2>Create a Playlist</h2>
 
     <form @submit.prevent="createPlaylist">
       <label>
         Playlist Name
-        <input v-model="name" placeholder="Playlist name" maxlength="100" />
+        <input
+          v-model="name"
+          placeholder="Playlist name"
+          maxlength="100"
+          :disabled="playlistStore.saving"
+        />
       </label>
 
       <label>
@@ -121,6 +143,7 @@ function resetFilters() {
           v-model="description"
           placeholder="Playlist description"
           maxlength="500"
+          :disabled="playlistStore.saving"
         ></textarea>
       </label>
 
@@ -128,7 +151,9 @@ function resetFilters() {
         {{ formError }}
       </p>
 
-      <button type="submit">Create Playlist</button>
+      <button type="submit" :disabled="playlistStore.loading || playlistStore.saving">
+        {{ playlistStore.saving ? 'Saving...' : 'Create Playlist' }}
+      </button>
     </form>
 
     <h2>Your Playlists ({{ playlistStore.playlists.length }})</h2>
@@ -165,11 +190,13 @@ function resetFilters() {
       </p>
     </div>
 
-    <p v-if="playlistStore.playlists.length === 0">No playlists created yet.</p>
+    <template v-if="!playlistStore.loading && !playlistStore.error">
+      <p v-if="playlistStore.playlists.length === 0">No playlists created yet.</p>
 
-    <p v-else-if="filteredPlaylists.length === 0" role="status">
-      No playlists match your search or filters.
-    </p>
+      <p v-else-if="filteredPlaylists.length === 0" role="status">
+        No playlists match your search or filters.
+      </p>
+    </template>
 
     <div v-for="playlist in filteredPlaylists" :key="playlist.playlist_id">
       <h3>
@@ -190,6 +217,60 @@ function resetFilters() {
       <p>
         {{ playlist.is_public ? 'Public' : 'Private' }}
       </p>
+
+      <p>
+        Songs:
+        {{ playlistStore.getPlaylistSongs(playlist.playlist_id).length }}
+      </p>
+
+      <p>
+        Total Duration:
+        {{ getTotalDuration(playlist.playlist_id) }}
+      </p>
+
+      <p>Created: {{ formatDate(playlist.date_created) }}</p>
+
+      <RouterLink
+        :to="{
+          name: 'playlist-detail',
+          params: { id: playlist.playlist_id },
+        }"
+      >
+        View Playlist
+      </RouterLink>
+
+      <hr />
+    </div>
+
+    <h2>Public Playlists ({{ playlistStore.publicPlaylists.length }})</h2>
+
+    <p>Discover playlists shared by other users.</p>
+
+    <p
+      v-if="
+        !playlistStore.loading && !playlistStore.error && playlistStore.publicPlaylists.length === 0
+      "
+    >
+      No public playlists available yet.
+    </p>
+
+    <div v-for="playlist in playlistStore.publicPlaylists" :key="playlist.playlist_id">
+      <h3>
+        <RouterLink
+          :to="{
+            name: 'playlist-detail',
+            params: { id: playlist.playlist_id },
+          }"
+        >
+          {{ playlist.name }}
+        </RouterLink>
+      </h3>
+
+      <p>
+        {{ playlist.description || 'No description provided.' }}
+      </p>
+
+      <p>Public</p>
 
       <p>
         Songs:
